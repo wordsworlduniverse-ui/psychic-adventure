@@ -1,0 +1,167 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+const bodyParser = require('body-parser');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(cors({ origin: true, credentials: true }));
+app.use(bodyParser.json());
+app.use(express.static('../frontend', { index: false }));
+
+// -------------------------
+// MongoDB Atlas Connection
+// -------------------------
+// REPLACE THE PLACEHOLDERS BELOW:
+// <username> -> greatminduser
+// <password> -> GreatMindsMystery7keys100%
+// <dbname>   -> Great Minds Union.
+// Example: 
+// const MONGO_URI = 'mongodb+srv://greatmindsuser:StrongPassword123@cluster0.mongodb.net/greatmindsdb?retryWrites=true&w=majority';
+
+const MONGO_URI = process.env.MONGO_URI || 
+  'mongodb+srv://<username>:<password>@cluster0.mongodb.net/<dbname>?retryWrites=true&w=majority';
+
+mongoose.connect(MONGO_URI, {
+  useNewUrlParser: true,
+  useUnifiedTopology: true
+})
+.then(() => console.log('MongoDB connected'))
+.catch(err => console.error('MongoDB connection error:', err.message));
+
+// -------------------------
+// Models
+// -------------------------
+const Contact = mongoose.model('Contact', new mongoose.Schema({
+  name: String, phone: String, message: { type: String, default: '' }, createdAt: { type: Date, default: Date.now }
+}));
+const Member = mongoose.model('Member', new mongoose.Schema({
+  data: Object, dateJoined: { type: Date, default: Date.now }
+}));
+const Store = mongoose.model('Store', new mongoose.Schema({
+  name: String, desc: String, payment: String, createdAt: { type: Date, default: Date.now }
+}));
+const Product = mongoose.model('Product', new mongoose.Schema({
+  title: String, price: Number, storeId: String, owner: String, createdAt: { type: Date, default: Date.now }
+}));
+const Testimonial = mongoose.model('Testimonial', new mongoose.Schema({
+  name: String, text: String, createdAt: { type: Date, default: Date.now }
+}));
+
+// -------------------------
+// Routes
+// -------------------------
+
+// Health check
+app.get('/api/health', (req,res)=> res.json({ ok: true, message: 'API running' }));
+
+// Contact form
+app.post('/api/contact', async (req,res)=>{
+  try{
+    const { name, phone, message } = req.body;
+    const c = await Contact.create({ name, phone, message });
+    res.json({ success: true, message: 'Thank you — we received your callback request.', data: c });
+  }catch(err){ console.error(err); res.status(500).json({ success:false, message: 'Server error' }); }
+});
+
+// Members: create and list
+app.post('/api/members', async (req,res)=>{
+  try{
+    const obj = req.body;
+    const m = await Member.create({ data: obj, dateJoined: new Date() });
+    res.json({ success:true, data: m });
+  }catch(err){ console.error(err); res.status(500).json({ success:false }) }
+});
+app.get('/api/members', async (req,res)=>{
+  try{ 
+    const list = await Member.find().sort({ dateJoined:-1 }); 
+    res.json({ success:true, data: list }); 
+  } catch(err){ res.status(500).json({ success:false }) }
+});
+
+// Stores
+app.post('/api/stores', async (req,res)=>{
+  try{ 
+    const { name, desc, payment } = req.body; 
+    const s = await Store.create({ name, desc, payment }); 
+    res.json({ success:true, data: s }); 
+  } catch(err){ res.status(500).json({ success:false }) }
+});
+app.get('/api/stores', async (req,res)=>{
+  try{ 
+    const list = await Store.find().sort({ createdAt:-1 }); 
+    res.json({ success:true, data: list }); 
+  } catch(err){ res.status(500).json({ success:false }) }
+});
+
+// Products
+app.post('/api/products', async (req,res)=>{
+  try{ 
+    const { title, price, storeId, owner } = req.body; 
+    const p = await Product.create({ title, price, storeId, owner }); 
+    res.json({ success:true, data: p }); 
+  } catch(err){ res.status(500).json({ success:false }) }
+});
+app.get('/api/products', async (req,res)=>{
+  try{ 
+    const list = await Product.find().sort({ createdAt:-1 }); 
+    res.json({ success:true, data: list }); 
+  } catch(err){ res.status(500).json({ success:false }) }
+});
+
+// Testimonials
+app.get('/api/testimonials', async (req,res)=>{
+  try{ 
+    const t = await Testimonial.find().sort({ createdAt:-1 }); 
+    res.json({ success:true, data: t }); 
+  } catch(err){ res.status(500).json({ success:false }) } 
+});
+app.post('/api/testimonials', async (req,res)=>{
+  try{ 
+    const { name, text } = req.body; 
+    const t = await Testimonial.create({ name, text }); 
+    res.json({ success:true, data: t }); 
+  } catch(err){ res.status(500).json({ success:false }) } 
+});
+app.delete('/api/testimonials/:id', async (req,res)=>{
+  try{ 
+    await Testimonial.findByIdAndDelete(req.params.id); 
+    res.json({ success:true }); 
+  } catch(err){ res.status(500).json({ success:false }) } 
+});
+
+// Admin login
+app.post('/api/admin/login', (req,res)=>{
+  const { passkey, password } = req.body;
+  if(passkey === 'GreatMysteries' && password === process.env.ADMIN_PASS) 
+    return res.json({ success:true, message:'Admin OK' });
+  return res.status(401).json({ success:false, message:'Invalid admin credentials' });
+});
+
+// Fallback for unknown
+app.use((req,res)=> res.status(404).json({ success:false, message: 'Not found' }));
+
+// Optional: Seed data
+if(process.env.SEED_DATA === 'true'){ 
+  async function seedSampleData(){
+    try{
+      const existing = await Testimonial.findOne();
+      if(existing) return console.log('Sample data already present');
+      console.log('Seeding sample data...');
+      await Testimonial.create([
+        { name: 'Demo Member', text: 'This is a demo testimonial.' },
+        { name: 'Kofi Mensah', text: 'Great Minds helped me.' }
+      ]);
+      await Store.create([{ name: 'Demo Store', desc: 'A sample store', payment: 'MobileMoney' }]);
+      const s = await Store.findOne();
+      await Product.create([{ title: 'Sample Product', price: 25.0, storeId: s._id.toString(), owner: 'demo@greatminds.org' }]);
+      await Member.create({ data: { name: 'Demo Member', email: 'demo@greatminds.org' }, dateJoined: new Date() });
+      console.log('Seeding complete');
+    }catch(err){ console.error('Seeding error', err); }
+  }
+  seedSampleData().catch(err=>console.error(err));
+}
+
+app.listen(PORT, ()=> console.log('Server running on', PORT));
